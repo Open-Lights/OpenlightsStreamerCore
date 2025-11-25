@@ -1,0 +1,15 @@
+[package]
+name = "realtime-open-lights"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+reqwest = { version = "0.12", features = ["json", "blocking"] }
+scraper = "0.24.0"
+serde_json = "1.0"
+anyhow = "1.0.100"
+gstreamer-player = "0.24.2"
+rustfft = "6.4.1"
+rppal = "0.22.1"
+gstreamer = "0.24.3"
+gstreamer-app = "0.24.2"
