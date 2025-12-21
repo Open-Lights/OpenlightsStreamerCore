@@ -1,5 +1,6 @@
 use rustfft::{num_complex::Complex, FftPlanner};
 use std::sync::Arc;
+use rustfft::num_traits::Zero;
 
 const FFT_SIZE: usize = 1024;
 pub const NUM_UNIQUE_CHANNELS: usize = 8;
@@ -9,6 +10,8 @@ const SMOOTHING_FACTOR: f32 = 0.5;
 pub struct Analyzer {
     fft: Arc<dyn rustfft::Fft<f32>>,
     buffer: [f32; FFT_SIZE],
+    spectrum: [Complex<f32>; FFT_SIZE],
+    mags: [f32; FFT_SIZE],
     index: usize,
 }
 
@@ -20,6 +23,8 @@ impl Analyzer {
         Self {
             fft,
             buffer: [0.0; FFT_SIZE],
+            spectrum: [Complex::zero(); FFT_SIZE],
+            mags: [0.0; FFT_SIZE],
             index: 0,
         }
     }
@@ -33,26 +38,27 @@ impl Analyzer {
         if self.index >= FFT_SIZE {
             self.index = 0;
 
-            // Convert to complex numbers for FFT
-            let mut spectrum: Vec<Complex<f32>> = self.buffer.iter()
-                .map(|&x| Complex::new(x, 0.0))
-                .collect();
+            for i in 0..FFT_SIZE {
+                self.spectrum[i].re = self.buffer[i];
+                self.spectrum[i].im = 0.0;
+            }
 
-            self.fft.process(&mut spectrum);
+            self.fft.process(&mut self.spectrum);
 
-            // Compute magnitudes
-            let mags: Vec<f32> = spectrum.iter().map(|c| c.norm()).collect();
+            for i in 0..FFT_SIZE {
+                self.mags[i] = self.spectrum[i].norm();
+            }
 
             // Map FFT bins to 16 channels (custom band ranges)
             let channels = [
-                band_energy(&mags, 0, 40),    // Channel 1,2: Bass 20–150 Hz
-                band_energy(&mags, 40, 80),   // Channel 3,4: Low mids
-                band_energy(&mags, 80, 160),  // Channel 5, 6: Mids
-                band_energy(&mags, 160, 320), // Channel 7, 8: Upper mids
-                band_energy(&mags, 320, 480), // Channel 9, 10: High mids
-                band_energy(&mags, 480, 640), // Channel 11, 12: Highs
-                band_energy(&mags, 640, 800), // Channel 13, 14: Cymbals / sparkle
-                band_energy(&mags, 800, 1024),// Channel 15, 16: Ultra-high
+                band_energy(&self.mags, 0, 40),    // Channel 1,2: Bass 20–150 Hz
+                band_energy(&self.mags, 40, 80),   // Channel 3,4: Low mids
+                band_energy(&self.mags, 80, 160),  // Channel 5, 6: Mids
+                band_energy(&self.mags, 160, 320), // Channel 7, 8: Upper mids
+                band_energy(&self.mags, 320, 480), // Channel 9, 10: High mids
+                band_energy(&self.mags, 480, 640), // Channel 11, 12: Highs
+                band_energy(&self.mags, 640, 800), // Channel 13, 14: Cymbals / sparkle
+                band_energy(&self.mags, 800, 1024),// Channel 15, 16: Ultra-high
             ];
 
             // Apply smoothing

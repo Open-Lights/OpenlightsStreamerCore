@@ -1,0 +1,52 @@
+name: Build Raspberry Pi Zero 2 W
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-rpi:
+    runs-on: ubuntu-latest
+    name: Build for Raspberry Pi Zero 2 W (ARMv6/7)
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system packages for GStreamer + ARM toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            cmake \
+            pkg-config \
+            libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev \
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad \
+            gstreamer1.0-plugins-ugly \
+            gstreamer1.0-libav \
+            gcc-arm-linux-gnueabihf \
+            libc6-dev-armhf-cross \
+            libpulse-dev \
+            git \
+            curl
+
+      - name: Install Rust and ARM target
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: stable
+          target: arm-unknown-linux-gnueabihf
+          override: true
+
+      - name: Build project
+        run: |
+          cargo build --release --target arm-unknown-linux-gnueabihf
+
+      - name: Upload compiled binaries
+        uses: actions/upload-artifact@v3
+        with:
+          name: openlights-streamer-core
+          path: target/arm-unknown-linux-gnueabihf/release/
