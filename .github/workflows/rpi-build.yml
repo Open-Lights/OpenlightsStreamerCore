@@ -13,7 +13,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install system packages for GStreamer + ARM toolchain
         run: |
@@ -46,7 +46,7 @@ jobs:
           cargo build --release --target arm-unknown-linux-gnueabihf
 
       - name: Upload compiled binaries
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v6
         with:
           name: openlights-streamer-core
           path: target/arm-unknown-linux-gnueabihf/release/
