@@ -15,25 +15,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Install system packages for GStreamer + ARM toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential \
-            cmake \
-            pkg-config \
-            libgstreamer1.0-dev \
-            libgstreamer-plugins-base1.0-dev \
-            gstreamer1.0-plugins-good \
-            gstreamer1.0-plugins-bad \
-            gstreamer1.0-plugins-ugly \
-            gstreamer1.0-libav \
-            gcc-arm-linux-gnueabihf \
-            libc6-dev-armhf-cross \
-            libpulse-dev \
-            git \
-            curl
-
       - name: Install Rust and ARM target
         uses: actions-rs/toolchain@v1
         with:
@@ -41,9 +22,11 @@ jobs:
           target: arm-unknown-linux-gnueabihf
           override: true
 
-      - name: Build project
-        run: |
-          cargo build --release --target arm-unknown-linux-gnueabihf
+      - name: Install cross
+        run: cargo install cross
+
+      - name: Build with cross
+        run: cross build --release --target arm-unknown-linux-gnueabihf
 
       - name: Upload compiled binaries
         uses: actions/upload-artifact@v6
