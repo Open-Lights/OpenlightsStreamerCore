@@ -8,7 +8,7 @@ on:
 
 jobs:
   build-rpi:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     name: Build for Raspberry Pi Zero 2 W (ARMv6/7)
 
     steps:
