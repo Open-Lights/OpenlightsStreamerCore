@@ -1,124 +1,21 @@
-use gstreamer::prelude::{ElementExt, GstBinExtManual};
-use gstreamer_app as gst_app;
-use gstreamer_player::gst;
+use anyhow::Result;
+use ffmpeg::{
+    codec,
+    format,
+    frame::Audio,
+    media::Type
+    ,
+    util::{
+        channel_layout::ChannelLayout,
+        format::{sample::Type as SampleType, Sample},
+    },
+};
+use ffmpeg_next as ffmpeg;
+use ffmpeg_next::software::resampling::Context;
+use rodio::{buffer::SamplesBuffer, OutputStream, OutputStreamBuilder, Sink};
 use rtrb::{Consumer, Producer, RingBuffer};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-pub struct AudioPlayer {
-    pipeline: gst::Pipeline,
-    volume: Mutex<f64>,
-}
-
-impl AudioPlayer {
-    pub fn new(
-        hls_url: &str,
-        mut producer: &Producer<f32>,
-    ) -> anyhow::Result<Arc<Self>> {
-        gst::init()?;
-
-        let pipeline = gst::Pipeline::new();
-
-        // --- Source & decode ---
-        let src = gst::ElementFactory::make("souphttpsrc")?;
-        src.set_property("location", &hls_url)?;
-
-        let hlsdemux = gst::ElementFactory::make("hlsdemux")?;
-        let decodebin = gst::ElementFactory::make("decodebin")?;
-
-        // --- Common audio path ---
-        let convert = gst::ElementFactory::make("audioconvert")?;
-        let resample = gst::ElementFactory::make("audioresample")?;
-        let tee = gst::ElementFactory::make("tee")?;
-
-        // --- Playback branch ---
-        let q_play = gst::ElementFactory::make("queue")?;
-        let play_convert = gst::ElementFactory::make("audioconvert")?;
-        let play_resample = gst::ElementFactory::make("audioresample")?;
-        let audiosink = gst::ElementFactory::make("autoaudiosink")?;
-
-        // --- FFT branch ---
-        let q_fft = gst::ElementFactory::make("queue")?;
-        let fft_convert = gst::ElementFactory::make("audioconvert")?;
-        let fft_resample = gst::ElementFactory::make("audioresample")?;
-        let appsink = gst::ElementFactory::make("appsink")?
-            .downcast::<gst_app::AppSink>()
-            .unwrap();
-
-        appsink.set_caps(Some(
-            &gst::Caps::builder("audio/x-raw")
-                .field("format", &"F32LE")
-                .field("channels", &1i32)
-                .field("rate", &44100i32)
-                .build(),
-        ));
-
-        // --- appsink callback → rtrb ---
-        appsink.set_callbacks(
-            gst_app::AppSinkCallbacks::builder()
-                .new_sample(move |sink| {
-                    let sample = sink.pull_sample().unwrap();
-                    let buffer = sample.buffer().unwrap();
-                    let map = buffer.map_readable().unwrap();
-
-                    let samples: &[f32] =
-                        bytemuck::cast_slice(map.as_slice());
-
-                    for &s in samples {
-                        let _ = producer.push(s); // drop on overflow
-                    }
-
-                    Ok(gst::FlowSuccess::Ok)
-                })
-                .build(),
-        );
-
-        // --- Build pipeline ---
-        pipeline.add_many(&[
-            &src, &hlsdemux, &decodebin,
-            &convert, &resample, &tee,
-            &q_play, &play_convert, &play_resample, &audiosink,
-            &q_fft, &fft_convert, &fft_resample, &appsink,
-        ])?;
-
-        gst::Element::link_many(&[&src, &hlsdemux])?;
-
-        // decodebin is dynamic
-        decodebin.connect_pad_added(move |_, src_pad| {
-            let sink_pad = convert.static_pad("sink").unwrap();
-            if !sink_pad.is_linked() {
-                src_pad.link(&sink_pad).unwrap();
-            }
-        });
-
-        gst::Element::link_many(&[&convert, &resample, &tee])?;
-        gst::Element::link_many(&[
-            &q_play, &play_convert, &play_resample, &audiosink,
-        ])?;
-        gst::Element::link_many(&[
-            &q_fft, &fft_convert, &fft_resample, &appsink,
-        ])?;
-
-        tee.link(&q_play)?;
-        tee.link(&q_fft)?;
-
-        Ok(Arc::new(Self {
-            pipeline,
-            volume: Mutex::new(1.0),
-        }))
-    }
-
-    pub fn play(&self) {
-        let _ = self.pipeline.set_state(gst::State::Playing);
-    }
-
-    pub fn pause(&self) {
-        let _ = self.pipeline.set_state(gst::State::Paused);
-    }
-
-    pub fn stop(&self) {
-        let _ = self.pipeline.set_state(gst::State::Null);
-    }
-}
 const RING_CAPACITY: usize = 8192; // ~185 ms @ 44.1kHz
 
 pub struct AudioRing {
@@ -131,4 +28,125 @@ impl AudioRing {
         let (producer, consumer) = RingBuffer::new(RING_CAPACITY);
         Self { producer, consumer }
     }
+}
+
+pub struct AudioPlayer {
+    _stream: OutputStream,
+    sink: Arc<Sink>,
+}
+
+impl AudioPlayer {
+    pub fn new(
+        hls_url: &str,
+        producer: Producer<f32>,
+    ) -> Result<Arc<Self>> {
+        ffmpeg::init()?;
+
+        let stream = OutputStreamBuilder::open_default_stream()?;
+        let sink = Arc::new(Sink::connect_new(stream.mixer()));
+
+        let player = Arc::new(Self {
+            _stream: stream,
+            sink: sink.clone(),
+        });
+
+        let url = hls_url.to_string();
+        let sink_for_thread = sink.clone();
+
+        std::thread::spawn(move || {
+            if let Err(e) =
+                run_ffmpeg_audio(url, producer, sink_for_thread)
+            {
+                eprintln!("audio thread failed: {e}");
+            }
+        });
+
+        Ok(player)
+    }
+
+    pub fn set_volume(&self, v: f32) {
+        self.sink.set_volume(v);
+    }
+
+    pub fn stop(&self) {
+        self.sink.stop();
+    }
+    
+    pub fn pause(&self) {
+        self.sink.pause();
+    }
+    
+    pub fn play(&self) {
+        self.sink.play();
+    }
+}
+
+fn run_ffmpeg_audio(
+    url: String,
+    mut producer: Producer<f32>,
+    sink: Arc<Sink>,
+) -> Result<()> {
+    use ffmpeg_next::{
+        codec, format,
+        frame::Audio,
+        media::Type,
+        software::resampling::Context,
+        util::{
+            channel_layout::ChannelLayout,
+            format::Sample,
+            format::sample::Type as SampleType,
+        },
+    };
+
+    let mut ictx = format::input(&url)?;
+
+    let input = ictx
+        .streams()
+        .best(Type::Audio)
+        .ok_or_else(|| anyhow::anyhow!("no audio stream"))?;
+
+    let stream_index = input.index();
+
+    let context = codec::context::Context::from_parameters(input.parameters())?;
+    let mut decoder = context.decoder().audio()?;
+
+    let mut resampler = Context::get(
+        decoder.format(),
+        decoder.channel_layout(),
+        decoder.rate(),
+        Sample::F32(SampleType::Packed),
+        ChannelLayout::MONO,
+        44_100,
+    )?;
+
+    for (stream, packet) in ictx.packets() {
+        if stream.index() != stream_index {
+            continue;
+        }
+
+        decoder.send_packet(&packet)?;
+
+        let mut decoded = Audio::empty();
+        while decoder.receive_frame(&mut decoded).is_ok() {
+            let mut output = Audio::empty();
+            resampler.run(&decoded, &mut output)?;
+
+            let samples: &[f32] =
+                bytemuck::cast_slice(output.data(0));
+
+            // Playback
+            sink.append(SamplesBuffer::new(
+                1,
+                44_100,
+                samples.to_vec(),
+            ));
+
+            // FFT tap
+            for &s in samples {
+                let _ = producer.push(s);
+            }
+        }
+    }
+
+    Ok(())
 }

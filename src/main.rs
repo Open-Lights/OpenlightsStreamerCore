@@ -31,7 +31,7 @@ fn main() -> anyhow::Result<()> {
     start_analyzer_thread(consumer, relays);
 
     // Audio playback thread
-    let player = AudioPlayer::new(&hls_url, &producer)?;
+    let player = AudioPlayer::new(&hls_url, producer)?;
     player.play();
 
     // Main thread (reserved for web frontend)
