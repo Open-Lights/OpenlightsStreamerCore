@@ -9,7 +9,7 @@ pub fn get_iheart_christmas_url() -> Result<String, Error> {
     let html = client.get(IHEARTCHRISTMAS).send()?.text()?;
 
     let document = Html::parse_document(&html);
-    let selector = Selector::parse("script").unwrap();
+    let selector = Selector::parse("script")?;
 
     let mut found_json: Option<Value> = None;
 

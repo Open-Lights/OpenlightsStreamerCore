@@ -33,6 +33,7 @@ impl AudioRing {
 pub struct AudioPlayer {
     _stream: OutputStream,
     sink: Arc<Sink>,
+    pub(crate) volume: f32,
 }
 
 impl AudioPlayer {
@@ -48,6 +49,7 @@ impl AudioPlayer {
         let player = Arc::new(Self {
             _stream: stream,
             sink: sink.clone(),
+            volume: 1.0,
         });
 
         let url = hls_url.to_string();
@@ -64,8 +66,9 @@ impl AudioPlayer {
         Ok(player)
     }
 
-    pub fn set_volume(&self, v: f32) {
+    pub fn set_volume(&mut self, v: f32) {
         self.sink.set_volume(v);
+        self.volume = v;
     }
 
     pub fn stop(&self) {

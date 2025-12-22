@@ -3,6 +3,7 @@ mod gpio;
 mod fft;
 mod audio_player;
 mod iheartscraper;
+mod web_server;
 
 use crate::audio_player::{AudioPlayer, AudioRing};
 use crate::fft::{Analyzer, NUM_UNIQUE_CHANNELS};
@@ -12,6 +13,7 @@ use crate::lighting_controller::{update_lights_dynamic, LightState, CHANNEL_THRE
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
+use crate::web_server::start_web_server;
 
 fn main() -> anyhow::Result<()> {
     
@@ -34,11 +36,9 @@ fn main() -> anyhow::Result<()> {
     let player = AudioPlayer::new(&hls_url, producer)?;
     player.play();
 
-    // Main thread (reserved for web frontend)
-    loop {
-        thread::sleep(Duration::from_secs(1));
-        // TODO Do web server
-    }
+    // Web server
+    start_web_server(player);
+    Ok(())
 }
 
 pub fn start_analyzer_thread(

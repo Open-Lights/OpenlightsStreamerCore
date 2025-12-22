@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Jukebox</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            background-color: #1a1a1a;
+            color: #eee;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            min-height: 100vh;
+            padding: 2rem;
+        }
+
+        h1 {
+            margin-bottom: 2rem;
+        }
+
+        button {
+            background-color: #4caf50;
+            color: white;
+            border: none;
+            padding: 0.5rem 1.5rem;
+            margin: 0 0.5rem;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1rem;
+            transition: background-color 0.1s;
+        }
+
+        button:hover {
+            background-color: #25812e;
+        }
+
+        button:active {
+            background-color: #15451b;
+        }
+
+        div {
+            margin: 1rem 0;
+        }
+
+        input[type="range"] {
+            width: 200px;
+        }
+    </style>
+</head>
+<body>
+<h1>Open Lights Streamer</h1>
+
+<div>
+    <button id="play">Play</button>
+    <button id="pause">Pause</button>
+</div>
+
+<div>
+    Volume: <label for="volume"></label><input type="range" min="0" max="1" step="0.01" id="volume" />
+</div>
+
+<script>
+    document.getElementById('volume').addEventListener('input', async (e) => {
+        await fetch('/api/volume', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({volume: parseFloat(e.target.value)})
+        });
+    });
+
+    document.getElementById('play').addEventListener('click', async () => {
+        await fetch('/api/play', { method: 'POST' });
+    });
+
+    document.getElementById('pause').addEventListener('click', async () => {
+        await fetch('/api/pause', { method: 'POST' });
+    });
+</script>
+</body>
+</html>
